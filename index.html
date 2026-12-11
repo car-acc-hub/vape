@@ -135,7 +135,7 @@
       font-size: 0.85rem;
       font-weight: bold;
       cursor: pointer;
-      display: none;
+      display: flex;
       align-items: center;
       justify-content: center;
       line-height: 1;
@@ -410,8 +410,8 @@
         <button type="button" id="clearSearchBtn" class="clear-search-btn" title="検索文字をクリア" aria-label="検索文字をクリア">×</button>
       </div>
       <select id="videoTypeSelect" style="max-width: 180px;">
-        <option value="ALL">すべての動画形式</option>
         <option value="NORMAL">通常動画のみ</option>
+        <option value="ALL">すべての動画形式</option>
         <option value="SHORTS">ショート動画のみ</option>
       </select>
       <select id="categorySelect">
@@ -460,90 +460,100 @@
   const BATCH_SIZE = 20;
 
   window.addEventListener("DOMContentLoaded", () => {
-    const cachedJson = localStorage.getItem(CACHE_KEY);
-    if (cachedJson) {
-      try {
-        const cachedData = JSON.parse(cachedJson);
-        if (Array.isArray(cachedData) && cachedData.length > 0) {
-          handleData(cachedData);
-        }
-      } catch (e) {}
-    }
-
-    const script = document.createElement("script");
-    script.src = GAS_URL + "?callback=handleDataFromServer";
-    script.onerror = () => {
-      if (!cachedJson) {
-        document.getElementById("statusBar").textContent = "データの読み込みに失敗しました。GASのURLを確認してください。";
-      }
-    };
-    document.body.appendChild(script);
+    // 1. 同じフォルダ内の data.json を直接読み込む
+    fetch("./data.json")
+      .then(res => {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(data => {
+        handleData(data);
+      })
+      .catch(err => {
+        const sb = document.getElementById("statusBar");
+        if (sb) sb.textContent = "データの読み込みに失敗しました (" + err.message + ")";
+      });
 
     const searchInputEl = document.getElementById("searchInput");
     const clearSearchBtn = document.getElementById("clearSearchBtn");
+
+    // 2. URLパラメータ（?q=商品名）があれば検索窓にセットし、ページタイトルも動的に書き換える
     const urlParams = new URLSearchParams(window.location.search);
     const initialQuery = urlParams.get("q");
-    if (initialQuery) {
+    if (initialQuery && searchInputEl) {
       searchInputEl.value = initialQuery;
-      clearSearchBtn.classList.add("visible");
+
+      document.title = initialQuery + " のYouTubeレビュー・価格比較｜VAPE & HEAT HUB";
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) {
+        metaDesc.setAttribute("content", "「" + initialQuery + "」のYouTubeレビュー動画の要約・良い点・注意点を一覧で比較。Amazonや楽天市場での最安値も一括検索できます。");
+      }
     }
 
-    document.querySelectorAll(".device-tab").forEach(btn => {
+    // 3. 検索窓とクリア（×）ボタンの操作設定
+    if (searchInputEl) {
+      searchInputEl.addEventListener("input", applyFiltersAndReset);
+    }
+
+    if (clearSearchBtn && searchInputEl) {
+      clearSearchBtn.addEventListener("click", () => {
+        searchInputEl.value = "";
+        applyFiltersAndReset();
+        searchInputEl.focus();
+      });
+    }
+
+    // 4. デバイスタブ切り替え（VAPE用タブのクラス名に合わせて自動対応）
+    document.querySelectorAll(".device-tab, .car-tab").forEach(btn => {
       btn.addEventListener("click", (e) => {
-        document.querySelectorAll(".device-tab").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".device-tab, .car-tab").forEach(b => b.classList.remove("active"));
         e.target.classList.add("active");
-        currentDevice = e.target.getAttribute("data-device");
+        const val = e.target.getAttribute("data-device") || e.target.getAttribute("data-car");
+        if (typeof currentDevice !== "undefined") currentDevice = val;
+        if (typeof currentCar !== "undefined") currentCar = val;
         applyFiltersAndReset();
       });
     });
 
-    searchInputEl.addEventListener("input", () => {
-      if (searchInputEl.value.length > 0) {
-        clearSearchBtn.classList.add("visible");
-      } else {
-        clearSearchBtn.classList.remove("visible");
-      }
-      applyFiltersAndReset();
-    });
+    // 5. セレクトボックス（動画形式・カテゴリー）の絞り込み
+    const videoTypeSelect = document.getElementById("videoTypeSelect");
+    if (videoTypeSelect) videoTypeSelect.addEventListener("change", applyFiltersAndReset);
 
-    clearSearchBtn.addEventListener("click", () => {
-      searchInputEl.value = "";
-      clearSearchBtn.classList.remove("visible");
-      applyFiltersAndReset();
-      searchInputEl.focus();
-    });
+    const categorySelect = document.getElementById("categorySelect");
+    if (categorySelect) categorySelect.addEventListener("change", applyFiltersAndReset);
 
-    document.getElementById("videoTypeSelect").addEventListener("change", applyFiltersAndReset);
-    document.getElementById("categorySelect").addEventListener("change", applyFiltersAndReset);
-
+    // 6. 無限スクロール監視（二重安全設計）
     const sentinel = document.getElementById("scrollSentinel");
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.at(0).isIntersecting && displayedCount < filteredItems.length) {
-        renderNextBatch();
-      }
-    }, { rootMargin: "300px" });
-    observer.observe(sentinel);
+    if (sentinel) {
+      const observer = new IntersectionObserver((entries) => {
+        if (entries.at(0).isIntersecting && displayedCount < filteredItems.length) {
+          renderNextBatch();
+        }
+      }, { rootMargin: "300px" });
+      observer.observe(sentinel);
+    }
 
     window.addEventListener("scroll", () => {
       if (displayedCount >= filteredItems.length) return;
-      const scrollPosition = window.innerHeight + window.scrollY;
-      const threshold = document.documentElement.offsetHeight - 400;
-      if (scrollPosition >= threshold) {
+      if (window.innerHeight + window.scrollY >= document.documentElement.offsetHeight - 400) {
         renderNextBatch();
       }
     });
 
+    // 7. トップへ戻るボタン制御
     const backToTopBtn = document.getElementById("backToTopBtn");
-    window.addEventListener("scroll", () => {
-      if (window.scrollY > 400) {
-        backToTopBtn.classList.add("show");
-      } else {
-        backToTopBtn.classList.remove("show");
-      }
-    });
-    backToTopBtn.addEventListener("click", () => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
+    if (backToTopBtn) {
+      window.addEventListener("scroll", () => {
+        if (window.scrollY > 400) {
+          backToTopBtn.classList.add("show");
+        } else {
+          backToTopBtn.classList.remove("show");
+        }
+      });
+      backToTopBtn.addEventListener("click", () => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
   });
 
   function handleDataFromServer(data) {
