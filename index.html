@@ -6,6 +6,14 @@
   <meta name="google-site-verification" content="JCaXJI_d_P7I3fiOnd1h6kllRF5eBCZ61Xe46n5QWYY" />  <title>VAPE & HEAT HUB｜電子タバコ・VAPE・持ち運びシーシャYouTubeレビュー比較検索</title>
   <meta name="description" content="YouTubeレビュー動画から厳選した電子タバコ・VAPE・持ち運びシーシャ・ノンニコチンスティックの比較検索データベース。味や吸いごたえ、良い点・注意点をAI要約で整理し、Amazon・楽天市場で一括検索できます。">
 
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TP2FN8ST"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+
+
   <!-- 構造化データ（JSON-LD：サイト内検索対応データベース） -->
   <script type="application/ld+json">
   {
@@ -554,6 +562,26 @@
         window.scrollTo({ top: 0, behavior: "smooth" });
       });
     }
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest(".btn-group a");
+      if (!btn) return;
+
+      const card = btn.closest(".card");
+      const itemTitleEl = card ? card.querySelector(".item-title") : null;
+      const itemName = itemTitleEl ? itemTitleEl.textContent.trim() : "不明";
+      const buttonLabel = btn.textContent.trim();
+
+      if (typeof gtag === "function") {
+        gtag("event", "affiliate_click", {
+          item_name: itemName,       
+          button_type: buttonLabel,  
+          link_url: btn.href
+        });
+      }
+    });
+
+
   });
 
   function handleDataFromServer(data) {
